@@ -31,6 +31,9 @@ METRICS_PATH = OUTPUTS_DIR / "metrics.json"
 CALIBRATION_PATH = OUTPUTS_DIR / "expense_calibration.json"
 
 
+# =============================================================================
+# Configure shared console logging for command-line backend workflows.
+# =============================================================================
 def configure_logging() -> None:
     """Configure application logging."""
     logging.basicConfig(
@@ -39,6 +42,9 @@ def configure_logging() -> None:
     )
 
 
+# =============================================================================
+# Create the folders used for data, trained models, and generated outputs.
+# =============================================================================
 def ensure_directories() -> None:
     """Create output directories if they do not exist."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -46,6 +52,9 @@ def ensure_directories() -> None:
     OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
 
 
+# =============================================================================
+# Save structured backend results as readable, indented JSON.
+# =============================================================================
 def save_json(data: dict[str, Any], path: Path) -> None:
     """Persist a dictionary as pretty JSON."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -53,6 +62,9 @@ def save_json(data: dict[str, Any], path: Path) -> None:
         json.dump(data, file, indent=4)
 
 
+# =============================================================================
+# Round a numeric metric before including it in an output report.
+# =============================================================================
 def format_metric(value: float) -> float:
     """Round metrics for compact JSON output."""
     return round(float(value), 4)

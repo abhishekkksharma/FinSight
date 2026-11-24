@@ -79,6 +79,36 @@ The training script intentionally prefers a smooth regularized model when its RM
 
 Training also writes `outputs/expense_calibration.json`, which stores small data-derived adjustments for weak but user-visible inputs such as dependents and age band. The prediction script applies these adjustments after the base model prediction.
 
+## Backend Code Guide
+
+The Python backend is organized as a small pipeline:
+
+```text
+dataset.csv -> preprocess.py -> train.py -> best_model.pkl
+                                      |-> outputs/metrics.json and diagnostic plots
+
+API / CLI input -> predict.py -> saved model -> affordability assessment
+```
+
+Each backend function has a boxed comment immediately above it. Read that comment first for the function's responsibility, then use the docstring and implementation for the details. The key modules are:
+
+- `src/utils.py` — shared paths, logging, and JSON helpers.
+- `src/preprocess.py` — data validation, category normalization, target creation, and the custom ratio regressor.
+- `src/train.py` — candidate-model comparison, cross-validation, evaluation, and saving artifacts.
+- `src/evaluate.py` — metrics and diagnostic chart generation.
+- `src/predict.py` — model loading, one-profile inference, calibration, and affordability logic.
+- `src/api.py` — FastAPI request validation and the `/health` and `/predict` endpoints.
+
+### Run the API
+
+Train the model first, then start the backend server:
+
+```bash
+uvicorn src.api:app --reload
+```
+
+The API accepts `POST /predict` with `income`, `age`, `dependents`, `occupation`, `city_tier`, and optional EMI settings. Use `GET /health` to confirm the server is running.
+
 ## Prediction Example
 
 ```bash

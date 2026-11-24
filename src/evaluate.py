@@ -24,6 +24,9 @@ LOGGER = logging.getLogger(__name__)
 sns.set_theme(style="whitegrid")
 
 
+# =============================================================================
+# Calculate error, fit, and tolerance metrics for predicted expenses.
+# =============================================================================
 def regression_metrics(
     y_true: pd.Series | np.ndarray,
     y_pred: pd.Series | np.ndarray | list[float],
@@ -56,6 +59,9 @@ def regression_metrics(
     }
 
 
+# =============================================================================
+# Generate dataset-distribution plots used to inspect training data quality.
+# =============================================================================
 def save_eda_plots(data: pd.DataFrame, output_dir: Path) -> None:
     """Generate and save exploratory data analysis plots."""
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -103,6 +109,9 @@ def save_eda_plots(data: pd.DataFrame, output_dir: Path) -> None:
     LOGGER.info("EDA plots saved to %s", output_dir)
 
 
+# =============================================================================
+# Visualize prediction accuracy and residual errors on held-out data.
+# =============================================================================
 def save_prediction_plots(
     y_true: pd.Series | np.ndarray,
     y_pred: pd.Series | np.ndarray | list[float],
@@ -137,6 +146,9 @@ def save_prediction_plots(
     plt.close()
 
 
+# =============================================================================
+# Rank and plot the inputs that have the strongest model influence.
+# =============================================================================
 def save_feature_importance(
     model: Any,
     x_test: pd.DataFrame,
@@ -191,6 +203,9 @@ def save_feature_importance(
     plt.close()
 
 
+# =============================================================================
+# Plot training and validation error as more training examples are added.
+# =============================================================================
 def save_learning_curve(model: Any, x: pd.DataFrame, y: pd.Series, output_dir: Path) -> None:
     """Save a learning curve using RMSE as the score."""
     output_dir.mkdir(parents=True, exist_ok=True)

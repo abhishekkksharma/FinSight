@@ -77,6 +77,9 @@ CITY_TIER_ALIASES = {
 }
 
 
+# =============================================================================
+# Load a CSV dataset and log its source and dimensions for traceability.
+# =============================================================================
 def load_data(path: Path) -> pd.DataFrame:
     """Load dataset from disk."""
     if not path.exists():
@@ -86,6 +89,9 @@ def load_data(path: Path) -> pd.DataFrame:
     return data
 
 
+# =============================================================================
+# Stop processing early when the training dataset lacks required columns.
+# =============================================================================
 def validate_required_columns(data: pd.DataFrame) -> None:
     """Validate that all columns required by the pipeline exist."""
     required_columns = set(FEATURE_COLUMNS + EXPENSE_COLUMNS)
@@ -94,6 +100,9 @@ def validate_required_columns(data: pd.DataFrame) -> None:
         raise ValueError(f"Dataset is missing required columns: {missing_columns}")
 
 
+# =============================================================================
+# Remove duplicates, mark impossible values missing, and standardize categories.
+# =============================================================================
 def clean_data(data: pd.DataFrame) -> pd.DataFrame:
     """Clean duplicate rows, impossible values, and normalize categorical labels."""
     validate_required_columns(data)
@@ -125,6 +134,9 @@ def clean_data(data: pd.DataFrame) -> pd.DataFrame:
     return cleaned
 
 
+# =============================================================================
+# Convert common occupation spellings into the model's training categories.
+# =============================================================================
 def normalize_occupation(value: object) -> object:
     """Normalize user-facing occupation inputs to standard training categories."""
     if pd.isna(value):
@@ -135,6 +147,9 @@ def normalize_occupation(value: object) -> object:
     return OCCUPATION_ALIASES.get(cleaned.lower(), cleaned)
 
 
+# =============================================================================
+# Convert flexible city-tier inputs into the three recognized tier labels.
+# =============================================================================
 def normalize_city_tier(value: object) -> object:
     """Normalize city tier inputs to standard training categories."""
     if pd.isna(value):
@@ -145,6 +160,9 @@ def normalize_city_tier(value: object) -> object:
     return CITY_TIER_ALIASES.get(cleaned.lower(), cleaned)
 
 
+# =============================================================================
+# Standardize and validate raw API or CLI inputs before model inference.
+# =============================================================================
 def normalize_prediction_input(data: pd.DataFrame) -> pd.DataFrame:
     """Normalize raw prediction payloads before model inference."""
     normalized = data.copy()
@@ -154,6 +172,9 @@ def normalize_prediction_input(data: pd.DataFrame) -> pd.DataFrame:
     return normalized
 
 
+# =============================================================================
+# Reject unknown occupation and city-tier categories with actionable guidance.
+# =============================================================================
 def validate_prediction_categories(data: pd.DataFrame) -> None:
     """Fail fast when prediction categories are unknown."""
     occupations = set(data["Occupation"].dropna().astype(str))
@@ -170,6 +191,9 @@ def validate_prediction_categories(data: pd.DataFrame) -> None:
         )
 
 
+# =============================================================================
+# Create the total-expense target and a safely bounded spending-ratio column.
+# =============================================================================
 def add_target(data: pd.DataFrame) -> pd.DataFrame:
     """Compute Total_Expense and bounded Expense_Ratio without leakage."""
     engineered = data.copy()
@@ -187,6 +211,9 @@ def add_target(data: pd.DataFrame) -> pd.DataFrame:
     return engineered
 
 
+# =============================================================================
+# Split processed data into leakage-free model features and target values.
+# =============================================================================
 def get_feature_target(data: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
     """Return leakage-free feature matrix and target vector."""
     if TARGET_COLUMN not in data.columns:
@@ -195,6 +222,9 @@ def get_feature_target(data: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
     return model_data[FEATURE_COLUMNS], model_data[TARGET_COLUMN]
 
 
+# =============================================================================
+# Build the reusable numeric and categorical transformation pipeline.
+# =============================================================================
 def build_preprocessor() -> ColumnTransformer:
     """Build a reusable preprocessing transformer using RobustScaler for outlier resilience."""
     encoder = OneHotEncoder(handle_unknown="ignore", sparse_output=False)
@@ -219,6 +249,9 @@ def build_preprocessor() -> ColumnTransformer:
     )
 
 
+# =============================================================================
+# Count values outside the 1.5-IQR range to monitor dataset outliers.
+# =============================================================================
 def detect_outliers_iqr(data: pd.DataFrame, columns: list[str]) -> dict[str, int]:
     """Count IQR outliers in selected numeric columns."""
     outliers: dict[str, int] = {}
@@ -233,6 +266,9 @@ def detect_outliers_iqr(data: pd.DataFrame, columns: list[str]) -> dict[str, int
     return outliers
 
 
+# =============================================================================
+# Derive small age and dependent adjustments from observed spending patterns.
+# =============================================================================
 def build_behavioral_calibration(data: pd.DataFrame) -> dict[str, Any]:
     """Build small empirical adjustments for weak but user-visible features."""
     if TARGET_COLUMN not in data.columns:
@@ -271,6 +307,9 @@ def build_behavioral_calibration(data: pd.DataFrame) -> dict[str, Any]:
     }
 
 
+# =============================================================================
+# Run cleaning and feature engineering, then save the processed dataset.
+# =============================================================================
 def process_and_save_data(
     input_path: Path = DATA_PATH,
     output_path: Path = PROCESSED_DATA_PATH,
@@ -296,6 +335,9 @@ def process_and_save_data(
     return processed
 
 
+# =============================================================================
+# Model expenses as a bounded share of income, then convert the ratio to money.
+# =============================================================================
 class ExpenseRatioRegressor(BaseEstimator, RegressorMixin):
     """Predicts expense by modeling the income spending ratio.
 
@@ -308,6 +350,9 @@ class ExpenseRatioRegressor(BaseEstimator, RegressorMixin):
 
     __module__ = "src.preprocess"
 
+    # =========================================================================
+    # Store the base estimator and the valid lower/upper spending-ratio bounds.
+    # =========================================================================
     def __init__(
         self,
         estimator: Any = None,
@@ -318,6 +363,9 @@ class ExpenseRatioRegressor(BaseEstimator, RegressorMixin):
         self.min_ratio = min_ratio
         self.max_ratio = max_ratio
 
+    # =========================================================================
+    # Learn preprocessing and a bounded expense-to-income ratio from examples.
+    # =========================================================================
     def fit(self, X: pd.DataFrame | np.ndarray, y: pd.Series | np.ndarray) -> ExpenseRatioRegressor:
         if isinstance(X, pd.DataFrame):
             X_df = X[FEATURE_COLUMNS].copy() if all(c in X.columns for c in FEATURE_COLUMNS) else X.copy()
@@ -360,6 +408,9 @@ class ExpenseRatioRegressor(BaseEstimator, RegressorMixin):
         }
         return self
 
+    # =========================================================================
+    # Predict a safe spending ratio and scale it back to monthly expense value.
+    # =========================================================================
     def predict(self, X: pd.DataFrame | np.ndarray) -> np.ndarray:
         if isinstance(X, pd.DataFrame):
             X_df = X[FEATURE_COLUMNS].copy() if all(c in X.columns for c in FEATURE_COLUMNS) else X.copy()

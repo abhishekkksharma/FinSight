@@ -1,6 +1,6 @@
 # FinSight — Complete Project Overview & Guide
 
-Welcome to **FinSight**! This guide is written for anyone completely new to the project, AI, or software automation. It explains what FinSight is, how all the pieces work together, what every single file in the project does, and how the code operates under the hood.
+Welcome to **FinSight**! This guide is written for anyone completely new to the project, AI, or software automation. It explains the backend pipeline, how its pieces work together, and how the code operates under the hood.
 
 ---
 
@@ -12,7 +12,7 @@ Imagine you are planning to buy a car or take out a monthly loan (called an **EM
 
 To figure this out, you need to know how much money you spend each month on life essentials (rent, groceries, utilities, transit, insurance). However, many people don't keep track of every penny, or they want a realistic estimate based on their profile.
 
-### The Solution
+### The Backend Solution
 **FinSight** is an intelligent financial assistant that:
 1. **Predicts Living Expenses**: It takes simple personal details — like your Income, Age, Number of Dependents, Occupation, and City Tier — and uses **Artificial Intelligence / Machine Learning (ML)** to estimate your total monthly living expenses.
 2. **Evaluates Loan Affordability**: It subtracts your predicted living expenses and your proposed loan payment (EMI) from your monthly income.
@@ -20,18 +20,18 @@ To figure this out, you need to know how much money you spend each month on life
 
 ---
 
-## 2. How FinSight Works: The 3-Layer Architecture
+## 2. How FinSight Works: Backend Architecture
 
-Think of FinSight like a modern restaurant:
+The backend flow is:
 
 ```
-[ User on Web Browser ]  <--- Internet --->  [ Backend API (Server) ]  <--->  [ AI Brain (ML Model) ]
-  (Frontend Dashboard)                        (FastAPI Web Server)             (Trained Python Pipeline)
+[ API Client ]  --->  [ FastAPI Server ]  --->  [ Prediction Service ]  --->  [ Trained ML Model ]
+                     (src/api.py)              (src/predict.py)               (best_model.pkl)
 ```
 
-1. **The Brain (Machine Learning Engine)**: This part reads historical data from thousands of financial profiles, discovers spending patterns, and creates a mathematical model that can guess anyone's monthly expenses.
-2. **The Waiter / Bridge (Backend API)**: Powered by Python and FastAPI, this server takes input from the user, asks the AI Brain for an expense estimate, calculates whether the user can afford their loan, and sends back the final results.
-3. **The Storefront (Frontend Dashboard)**: An interactive web dashboard built with React and TailwindCSS where users type in their income and loan details, click a button, and immediately see clean visual cards showing their financial outcome.
+1. **The ML engine** reads historical financial profiles, learns spending patterns, and saves a model that estimates monthly expenses.
+2. **The prediction service** normalizes a profile, runs the saved model, applies bounded calibration, and evaluates EMI affordability.
+3. **The FastAPI layer** validates incoming JSON and returns the prediction and affordability result.
 
 ---
 
@@ -59,10 +59,6 @@ FinSight/
 │   ├── train.py                    <-- AI model trainer & selector
 │   ├── predict.py                  <-- Expense estimator & affordability calculator
 │   └── api.py                      <-- Web server endpoints (FastAPI)
-├── frontend/finsight/              <-- React Web Application
-│   ├── src/App.tsx                 <-- The visual user dashboard screen
-│   ├── src/main.tsx                <-- Web app entry launcher
-│   └── package.json / configs      <-- Frontend dependencies and setup
 ├── methodology.md                  <-- Project methodology documentation
 ├── README.md                       <-- Quick-start setup guide
 └── requirements.txt                <-- Python package list
@@ -105,12 +101,9 @@ FinSight/
     * `/health`: Checks if the web server is online.
     * `/predict`: Receives JSON data from the web dashboard, validates input formats (using Pydantic), calculates expense & affordability, and sends JSON responses back to the dashboard.
 
-#### C. User Interface / Frontend (`frontend/finsight/`)
-* **[App.tsx](file:///c:/Users/Angadveer%20Singh/Downloads/FinSight/frontend/finsight/src/App.tsx)** (*The Dashboard Screen*):
-  * A modern web interface built in React and styled with TailwindCSS.
-  * Displays two main input cards: **Financial Profile** (Income, Age, Dependents, Occupation, City Tier) and **EMI Planning** (Monthly EMI, Loan Tenure, Minimum Savings Buffer %).
-  * Sends an HTTP POST request to `http://127.0.0.1:8000/predict` when the user clicks "Check affordability".
-  * Renders interactive response cards: **Predicted Expense**, **Affordability Verdict** (Affordable / Tight / Not Affordable), **Surplus After EMI**, and **Total EMI Commitment**.
+### Reading the Backend Source
+
+Every function in `src/` starts with a boxed comment that gives a plain-language summary of its responsibility. Start with the box, then read the docstring and implementation. This lets new contributors trace the workflow without having to infer a function's purpose from its internals.
 
 ---
 
@@ -123,16 +116,16 @@ Raw Data (dataset.csv) ➔ Clean & Validate ➔ Feature Transformer ➔ Model Co
 1. `train.py` reads `dataset.csv` via `preprocess.py`.
 2. Missing values are filled, text categories normalized, and `Total_Expense` target created.
 3. The dataset is split 80% for training and 20% for testing.
-4. Multiple ML algorithms compete. Ridge Regression is selected for smooth financial behavior.
+4. Multiple ML algorithms compete. The selector prioritizes a well-generalized ensemble when its error is within 3% of the best qualifying result.
 5. Hyperparameters are tuned to maximize prediction accuracy.
 6. Diagnostic plots and accuracy metrics are saved to `outputs/`.
 7. The complete preprocessing + model pipeline is serialized to `models/best_model.pkl`.
 
-### Phase 2: Live Prediction & User Interaction (Online Flow)
+### Phase 2: Live Prediction (Online Flow)
 ```
-User Enters Input on Web Dashboard (App.tsx)
+API Client Sends JSON (POST /predict)
               │
-              ▼ (HTTP POST /predict)
+              ▼
    FastAPI Web Server (api.py)
               │
               ├──> 1. Normalize Categories & Run ML Brain (predict.py) ──> Predicted Living Expense
@@ -140,7 +133,7 @@ User Enters Input on Web Dashboard (App.tsx)
               └──> 2. Perform Financial Affordability Logic ───────────────> Verdict & Surplus Math
               │
               ▼ (JSON Response)
-User Sees Instant Visual Results on Dashboard!
+API Client Receives the JSON Result
 ```
 
 #### The Affordability Math Formula

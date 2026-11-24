@@ -17,6 +17,9 @@ except ImportError:
         from predict import assess_affordability, predict_expense
 
 
+# =============================================================================
+# Define and validate the JSON fields accepted by the prediction endpoint.
+# =============================================================================
 class PredictionRequest(BaseModel):
     """Request payload for affordability prediction."""
 
@@ -30,6 +33,9 @@ class PredictionRequest(BaseModel):
     min_savings_rate: float = Field(0.20, ge=0, lt=1)
 
 
+# =============================================================================
+# Define the JSON structure returned after a successful prediction.
+# =============================================================================
 class PredictionResponse(BaseModel):
     """Response payload returned to the frontend."""
 
@@ -49,12 +55,18 @@ app.add_middleware(
 
 
 @app.get("/health")
+# =============================================================================
+# Report whether the API process is reachable and ready to receive requests.
+# =============================================================================
 def health() -> dict[str, str]:
     """Health check endpoint."""
     return {"status": "ok"}
 
 
 @app.post("/predict", response_model=PredictionResponse)
+# =============================================================================
+# Convert a validated request into an expense prediction and EMI assessment.
+# =============================================================================
 def predict(payload: PredictionRequest) -> PredictionResponse:
     """Predict monthly expense and assess EMI affordability."""
     try:

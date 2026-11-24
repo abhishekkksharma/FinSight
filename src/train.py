@@ -98,6 +98,9 @@ except ImportError:
 LOGGER = logging.getLogger(__name__)
 
 
+# =============================================================================
+# Assemble built-in and optionally installed regressors for fair comparison.
+# =============================================================================
 def build_models() -> dict[str, Any]:
     """Create candidate regression models comparing ratio ensemble vs additive baselines."""
     models: dict[str, Any] = {
@@ -165,6 +168,9 @@ def build_models() -> dict[str, Any]:
     return models
 
 
+# =============================================================================
+# Fit each candidate and record accuracy, generalization, speed, and outliers.
+# =============================================================================
 def train_and_evaluate_models(
     x_train: pd.DataFrame,
     x_test: pd.DataFrame,
@@ -232,6 +238,9 @@ def train_and_evaluate_models(
     return comparison, best_name, fitted_models[best_name]
 
 
+# =============================================================================
+# Choose a well-generalized model, favoring comparable robust ensembles.
+# =============================================================================
 def select_best_model(comparison: pd.DataFrame) -> str:
     """Select the best performing model, preferring robust ensemble architectures over single linear equations."""
     well_fitted = comparison[comparison["Generalization Gap"] <= 0.03]
@@ -259,6 +268,9 @@ def select_best_model(comparison: pd.DataFrame) -> str:
     return str(well_fitted.iloc[0]["Model"])
 
 
+# =============================================================================
+# Tune supported ratio-model hyperparameters with five-fold validation.
+# =============================================================================
 def tune_best_model(best_model_name: str, model: Any, x_train: pd.DataFrame, y_train: pd.Series) -> Any:
     """Tune hyperparameters using 5-fold cross validation."""
     if isinstance(model, ExpenseRatioRegressor):
@@ -303,6 +315,9 @@ def tune_best_model(best_model_name: str, model: Any, x_train: pd.DataFrame, y_t
     return search.best_estimator_
 
 
+# =============================================================================
+# Parse the optional switch that forces regeneration of processed data.
+# =============================================================================
 def parse_args() -> argparse.Namespace:
     """Parse command line arguments."""
     parser = argparse.ArgumentParser(description="Train FinSight expense prediction model.")
@@ -314,6 +329,9 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+# =============================================================================
+# Orchestrate data processing, training, evaluation, and artifact persistence.
+# =============================================================================
 def main(force_reprocess: bool = False) -> None:
     """Run the complete end-to-end training and evaluation workflow."""
     configure_logging()

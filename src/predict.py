@@ -23,6 +23,9 @@ except ImportError:
     from utils import CALIBRATION_PATH, MODEL_PATH
 
 
+# =============================================================================
+# Load the serialized trained pipeline, with a clear error if it is missing.
+# =============================================================================
 def load_model(model_path: Path = MODEL_PATH):
     """Load the fitted model pipeline."""
     if not model_path.exists():
@@ -32,6 +35,9 @@ def load_model(model_path: Path = MODEL_PATH):
     return joblib.load(model_path)
 
 
+# =============================================================================
+# Validate one user profile, normalize its labels, and predict monthly expenses.
+# =============================================================================
 def predict_expense(
     income: float,
     age: int,
@@ -72,6 +78,9 @@ def predict_expense(
     return round(float(calibrated_prediction), 2)
 
 
+# =============================================================================
+# Read optional data-derived calibration values without requiring the file.
+# =============================================================================
 def load_calibration(path: Path = CALIBRATION_PATH) -> dict[str, Any]:
     """Load optional behavioral calibration values."""
     if not path.exists():
@@ -80,6 +89,9 @@ def load_calibration(path: Path = CALIBRATION_PATH) -> dict[str, Any]:
         return json.load(file)
 
 
+# =============================================================================
+# Apply bounded age and dependent adjustments to a base model prediction.
+# =============================================================================
 def apply_behavioral_calibration(
     prediction: float,
     age: int,
@@ -107,6 +119,9 @@ def apply_behavioral_calibration(
     return result
 
 
+# =============================================================================
+# Map an age to the label used by the saved calibration table.
+# =============================================================================
 def get_age_band(age: int) -> str:
     """Return the configured age band label for calibration."""
     if age <= 25:
@@ -120,6 +135,9 @@ def get_age_band(age: int) -> str:
     return "56+"
 
 
+# =============================================================================
+# Compare post-EMI surplus with the selected monthly savings buffer.
+# =============================================================================
 def assess_affordability(
     income: float,
     predicted_expense: float,
@@ -169,6 +187,9 @@ def assess_affordability(
     }
 
 
+# =============================================================================
+# Define and parse command-line inputs for direct backend predictions.
+# =============================================================================
 def parse_args() -> argparse.Namespace:
     """Parse CLI arguments."""
     parser = argparse.ArgumentParser(description="Predict monthly expense.")
