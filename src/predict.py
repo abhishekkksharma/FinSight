@@ -16,10 +16,20 @@ import joblib
 import pandas as pd
 
 try:
-    from .preprocess import FEATURE_COLUMNS, normalize_prediction_input
+    from .preprocess import (
+        FEATURE_COLUMNS,
+        normalize_city_tier,
+        normalize_occupation,
+        normalize_prediction_input,
+    )
     from .utils import CALIBRATION_PATH, MODEL_PATH
 except ImportError:
-    from preprocess import FEATURE_COLUMNS, normalize_prediction_input
+    from preprocess import (
+        FEATURE_COLUMNS,
+        normalize_city_tier,
+        normalize_occupation,
+        normalize_prediction_input,
+    )
     from utils import CALIBRATION_PATH, MODEL_PATH
 
 
@@ -51,8 +61,8 @@ def predict_expense(
         raise ValueError("Income must be greater than zero.")
     if age < 0 or age > 120:
         raise ValueError("Age must be between 0 and 120.")
-    if dependents < 0:
-        raise ValueError("Dependents cannot be negative.")
+    if dependents < 0 or dependents > 4:
+        raise ValueError("Dependents must be between 0 and 4.")
 
     model = load_model(model_path)
     payload = pd.DataFrame(
@@ -76,6 +86,41 @@ def predict_expense(
         income=income,
     )
     return round(float(calibrated_prediction), 2)
+
+
+# =============================================================================
+# Split a predicted monthly expense into user-friendly spending categories.
+# =============================================================================
+def estimate_expense_breakdown(
+    predicted_expense: float,
+    age: int,
+    dependents: int,
+    occupation: str,
+    city_tier: str,
+) -> dict[str, float]:
+    """Estimate individual expense categories summing to predicted_expense."""
+    occ = str(normalize_occupation(occupation))
+    tier = str(normalize_city_tier(city_tier))
+    tier_mult = {"Tier_1": 1.18, "Tier_2": 1.00, "Tier_3": 0.84}.get(tier, 1.00)
+
+    weights = {
+        "Rent": 0.36 * tier_mult,
+        "Groceries": 0.20 + 0.04 * max(0, dependents),
+        "Transport": 0.08 if occ == "Retired" else 0.13,
+        "Insurance": 0.09 if age >= 45 else 0.07,
+        "Loan Repayment": 0.04 if occ == "Student" else 0.11,
+        "Education": (0.09 + 0.03 * dependents) if dependents > 0 else 0.0,
+    }
+    total_weight = sum(weights.values()) or 1.0
+    breakdown = {
+        label: round(float(predicted_expense) * (weight / total_weight), 2)
+        for label, weight in weights.items()
+    }
+    # Adjust largest category by rounding residual so categories sum cleanly
+    residual = round(float(predicted_expense) - sum(breakdown.values()), 2)
+    if residual != 0:
+        breakdown["Rent"] = round(breakdown["Rent"] + residual, 2)
+    return breakdown
 
 
 # =============================================================================

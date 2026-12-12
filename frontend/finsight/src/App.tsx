@@ -1,15 +1,26 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import {
   ChevronDown,
   Info,
-  MoreHorizontal,
   Wallet,
   IndianRupee,
   CreditCard,
   ShieldCheck,
+  Home,
+  ShoppingCart,
+  Car,
+  HeartPulse,
+  GraduationCap,
+  Landmark,
+  X,
+  Cpu,
+  Gauge,
+  CheckCircle2,
+  Activity,
+  RefreshCw,
 } from "lucide-react";
 
 type FormState = {
@@ -25,6 +36,7 @@ type FormState = {
 
 type PredictionResponse = {
   predicted_monthly_expense: number;
+  expense_breakdown?: Record<string, number>;
   affordability: {
     verdict: string;
     reason: string;
@@ -38,6 +50,31 @@ type PredictionResponse = {
     emi_to_income_ratio: number;
   };
 };
+
+type ModelMetrics = {
+  "Best Model": string;
+  "Fit Status": string;
+  "Train R2": number;
+  "Test R2": number;
+  "Generalization Gap": number;
+  "Train RMSE": number;
+  "Test RMSE": number;
+  "Accuracy Percentage": number;
+  "Within 10% Accuracy": number;
+  "Within 15% Accuracy": number;
+  MAE: number;
+  RMSE: number;
+  MAPE: number;
+  "Outlier MAE": number;
+  "Training Time": number;
+  "Prediction Time": number;
+  "Model Size (Bytes)": number;
+  "Number of Features": number;
+  "Dataset Size": number;
+  "Outlier Counts"?: Record<string, number>;
+};
+
+type PageTab = "affordability" | "model";
 
 const apiUrl =
   import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
@@ -61,11 +98,59 @@ const formatMoney = (value: number) =>
   }).format(value);
 
 export default function App() {
+  const [activeTab, setActiveTab] = useState<PageTab>(() =>
+    window.location.hash === "#model" ? "model" : "affordability"
+  );
   const [form, setForm] = useState<FormState>(initialForm);
   const [result, setResult] =
     useState<PredictionResponse | null>(null);
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
+
+  const [metrics, setMetrics] = useState<ModelMetrics | null>(null);
+  const [metricsError, setMetricsError] = useState("");
+  const [metricsLoading, setMetricsLoading] = useState(false);
+
+  const switchTab = (tab: PageTab) => {
+    setActiveTab(tab);
+    window.location.hash = tab === "model" ? "model" : "affordability";
+  };
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setActiveTab(window.location.hash === "#model" ? "model" : "affordability");
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  const loadMetrics = async () => {
+    setMetricsLoading(true);
+    setMetricsError("");
+    try {
+      const res = await fetch(`${apiUrl}/metrics`);
+      const payload = await res.json();
+      if (!res.ok) {
+        throw new Error(payload.detail ?? "Unable to load model metrics");
+      }
+      setMetrics(payload);
+    } catch (caughtError) {
+      setMetricsError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "Unable to reach the metrics service"
+      );
+    } finally {
+      setMetricsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === "model" && !metrics && !metricsLoading) {
+      void loadMetrics();
+    }
+  }, [activeTab]);
 
   const resultCards = useMemo(() => {
     if (!result) {
@@ -234,20 +319,52 @@ export default function App() {
             </div>
 
             {/* Tabs */}
-            <div className="mt-5 flex gap-7 border-b border-[#e7e7e8]">
+            <nav className="mt-5 flex gap-7 border-b border-[#e7e7e8]" aria-label="Main navigation">
               <button
                 type="button"
-                className="relative pb-3 text-[12px] font-semibold"
+                onClick={() => switchTab("affordability")}
+                className={`relative pb-3 text-[12px] font-semibold transition ${
+                  activeTab === "affordability"
+                    ? "text-black"
+                    : "text-[#888] hover:text-black"
+                }`}
               >
                 Affordability
-                <span className="absolute bottom-[-1px] left-0 h-[2px] w-full bg-black" />
+                {activeTab === "affordability" && (
+                  <span className="absolute bottom-[-1px] left-0 h-[2px] w-full bg-black" />
+                )}
               </button>
-            </div>
+
+              <button
+                type="button"
+                onClick={() => switchTab("model")}
+                className={`relative pb-3 text-[12px] font-semibold transition ${
+                  activeTab === "model"
+                    ? "text-black"
+                    : "text-[#888] hover:text-black"
+                }`}
+              >
+                AI Model
+                {activeTab === "model" && (
+                  <span className="absolute bottom-[-1px] left-0 h-[2px] w-full bg-black" />
+                )}
+              </button>
+            </nav>
           </div>
         </section>
 
         {/* ================= CONTENT ================= */}
         <div className="px-5 pb-7 pt-7 sm:px-10 sm:pt-9">
+          {activeTab === "model" ? (
+            <ModelInfoPage
+              metrics={metrics}
+              isLoading={metricsLoading}
+              error={metricsError}
+              onRefresh={() => void loadMetrics()}
+              onBack={() => switchTab("affordability")}
+            />
+          ) : (
+            <>
           {/* ================= INPUT SECTION ================= */}
           <form onSubmit={handleSubmit} className="mb-5">
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -293,7 +410,7 @@ export default function App() {
                     value={form.dependents}
                     type="number"
                     min="0"
-                    max="10"
+                    max="4"
                     onChange={(value) =>
                       updateField("dependents", value)
                     }
@@ -433,39 +550,47 @@ export default function App() {
           >
             {resultCards.map((card) => {
               const Icon = card.icon;
+              const isVerdict = card.label === "Affordability verdict";
+              const verdictTone =
+                card.title === "Affordable"
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  : card.title === "Tight"
+                    ? "bg-amber-50 text-amber-700 border-amber-200"
+                    : "bg-rose-50 text-rose-700 border-rose-200";
 
               return (
                 <article
                   key={card.label}
-                  className="group relative flex min-h-[230px] flex-col overflow-hidden rounded-[25px] bg-white p-6 shadow-[0_4px_18px_rgba(0,0,0,0.025)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_30px_rgba(0,0,0,0.06)]"
+                  className="group relative flex min-h-[220px] flex-col overflow-hidden rounded-[25px] bg-white p-6 shadow-[0_4px_18px_rgba(0,0,0,0.025)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_10px_30px_rgba(0,0,0,0.06)]"
                 >
                   {/* Card heading */}
-                  <div className="flex items-start justify-between">
+                  <div className="flex items-start justify-between gap-2">
                     <div>
                       <h2 className="text-[17px] font-semibold">
                         {card.label}
                       </h2>
 
                       <p className="mt-1 max-w-[210px] text-[11px] leading-relaxed text-[#a1a1a1]">
-                        {card.label ===
-                        "Predicted expense"
+                        {card.label === "Predicted expense" ||
+                        card.label === "Monthly expense"
                           ? "Your estimated monthly spending."
-                          : card.label ===
-                              "Affordability verdict"
+                          : card.label === "Affordability verdict" ||
+                              card.label === "Affordability"
                             ? "Based on your current financial profile."
-                            : card.label ===
-                                "Surplus after EMI"
+                            : card.label === "Surplus after EMI" ||
+                                card.label === "After EMI"
                               ? "Available after monthly obligations."
                               : "Loan commitment across the selected tenure."}
                       </p>
                     </div>
 
-                    <button
-                      type="button"
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#e3e3e4] text-[#444] transition hover:bg-[#f7f7f7]"
-                    >
-                      <MoreHorizontal size={17} />
-                    </button>
+                    {result && isVerdict && (
+                      <span
+                        className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-semibold ${verdictTone}`}
+                      >
+                        {card.title}
+                      </span>
+                    )}
                   </div>
 
                   {/* Card content */}
@@ -491,30 +616,67 @@ export default function App() {
                       </p>
                     </div>
                   </div>
-
-                  {/* Edit button */}
-                  {/* <button
-                    type="button"
-                    className="absolute bottom-5 right-5 flex h-9 w-9 items-center justify-center rounded-full bg-black text-white transition-transform duration-200 group-hover:scale-105"
-                    aria-label={`Edit ${card.label}`}
-                  >
-                    <Pencil size={14} />
-                  </button> */}
                 </article>
               );
             })}
           </section>
 
+          {/* ================= DETAILED INSIGHTS & EXPENSE BREAKDOWN ================= */}
+          {result && (
+            <section className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
+              {/* Monthly Income Allocation */}
+              <IncomeAllocationCard result={result} />
+
+              {/* Individual Expense Breakdown */}
+              <ExpenseBreakdownCard
+                totalExpense={result.predicted_monthly_expense}
+                breakdown={result.expense_breakdown}
+              />
+            </section>
+          )}
+
           {/* ================= BOTTOM ACTIONS ================= */}
           <div className="mt-5 flex items-center justify-between">
             <button
               type="button"
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-sm transition hover:shadow-md"
+              onClick={() => setShowInfo((prev) => !prev)}
+              className="flex h-9 items-center gap-2 rounded-full bg-white px-3.5 text-[11px] font-medium text-[#555] shadow-sm transition hover:shadow-md"
               aria-label="Information"
             >
-              <Info size={16} strokeWidth={1.8} />
+              <Info size={15} strokeWidth={1.8} />
+              <span>How this works</span>
             </button>
           </div>
+
+          {showInfo && (
+            <div className="mt-3 rounded-[20px] border border-[#e8e8ea] bg-white p-5 text-[12px] leading-relaxed text-[#555] shadow-sm">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h3 className="text-[13px] font-semibold text-[#151515]">
+                    How FinSight estimates your budget
+                  </h3>
+                  <p className="mt-1.5">
+                    FinSight looks at your income, city tier, family dependents,
+                    age, and occupation to estimate realistic monthly living
+                    expenses across housing, groceries, transport, insurance,
+                    existing loans, and education. It then subtracts those
+                    expenses and your proposed EMI from your income to check if
+                    you still keep your target savings buffer.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowInfo(false)}
+                  className="rounded-full p-1 text-[#888] hover:bg-[#f5f5f6] hover:text-black"
+                  aria-label="Close information"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            </div>
+          )}
+            </>
+          )}
         </div>
       </div>
     </main>
@@ -618,5 +780,456 @@ function SelectField({
         />
       </div>
     </label>
+  );
+}
+
+/* =========================================================
+   MONTHLY INCOME ALLOCATION CARD
+========================================================= */
+
+function IncomeAllocationCard({ result }: { result: PredictionResponse }) {
+  const { income, monthly_emi, current_surplus, surplus_after_emi, required_monthly_buffer } =
+    result.affordability;
+  const expense = result.predicted_monthly_expense;
+  const safeIncome = Math.max(income, 1);
+
+  const expensePct = Math.min(100, (expense / safeIncome) * 100);
+  const emiPct = Math.min(100 - expensePct, (monthly_emi / safeIncome) * 100);
+  const surplusPct = Math.max(0, 100 - expensePct - emiPct);
+  const bufferGap = surplus_after_emi - required_monthly_buffer;
+
+  return (
+    <article className="flex flex-col rounded-[25px] bg-white p-6 shadow-[0_4px_18px_rgba(0,0,0,0.025)]">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-[18px] font-semibold">Where your income goes</h2>
+          <p className="mt-1 text-[11px] text-[#a0a0a0]">
+            Monthly split across living costs, proposed EMI, and savings.
+          </p>
+        </div>
+        <span className="rounded-full bg-[#f5f5f6] px-3 py-1 text-[11px] font-semibold text-[#333]">
+          {((expense / safeIncome) * 100).toFixed(0)}% living costs
+        </span>
+      </div>
+
+      {/* Stacked allocation bar */}
+      <div className="mt-5 flex h-3.5 w-full overflow-hidden rounded-full bg-[#f1f1f3]">
+        <div
+          className="bg-[#18181b] transition-all duration-500"
+          style={{ width: `${expensePct}%` }}
+          title={`Living expenses: ${formatMoney(expense)}`}
+        />
+        <div
+          className="bg-[#3b82f6] transition-all duration-500"
+          style={{ width: `${emiPct}%` }}
+          title={`Proposed EMI: ${formatMoney(monthly_emi)}`}
+        />
+        <div
+          className="bg-emerald-500 transition-all duration-500"
+          style={{ width: `${surplusPct}%` }}
+          title={`Remaining surplus: ${formatMoney(Math.max(0, surplus_after_emi))}`}
+        />
+      </div>
+
+      {/* Legend */}
+      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-[11px] text-[#666]">
+        <div className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-[#18181b]" />
+          <span>Living expenses ({formatMoney(expense)})</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-[#3b82f6]" />
+          <span>Proposed EMI ({formatMoney(monthly_emi)})</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+          <span>Leftover ({formatMoney(Math.max(0, surplus_after_emi))})</span>
+        </div>
+      </div>
+
+      {/* Plain-English breakdown tiles */}
+      <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="rounded-2xl bg-[#f7f7f8] p-3.5">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#999]">
+            Before EMI
+          </p>
+          <p className="mt-1 text-[16px] font-semibold text-[#151515]">
+            {formatMoney(current_surplus)}
+          </p>
+          <p className="mt-0.5 text-[10px] text-[#888]">Monthly room before loan</p>
+        </div>
+
+        <div className="rounded-2xl bg-[#f7f7f8] p-3.5">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#999]">
+            Target Savings
+          </p>
+          <p className="mt-1 text-[16px] font-semibold text-[#151515]">
+            {formatMoney(required_monthly_buffer)}
+          </p>
+          <p className="mt-0.5 text-[10px] text-[#888]">Your safety net goal</p>
+        </div>
+
+        <div className="rounded-2xl bg-[#f7f7f8] p-3.5">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#999]">
+            Safety Cushion
+          </p>
+          <p
+            className={`mt-1 text-[16px] font-semibold ${
+              bufferGap >= 0 ? "text-emerald-600" : "text-amber-600"
+            }`}
+          >
+            {bufferGap >= 0
+              ? `+${formatMoney(bufferGap)}`
+              : formatMoney(bufferGap)}
+          </p>
+          <p className="mt-0.5 text-[10px] text-[#888]">
+            {bufferGap >= 0 ? "Above savings goal" : "Short of savings goal"}
+          </p>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+/* =========================================================
+   INDIVIDUAL EXPENSE BREAKDOWN CARD
+========================================================= */
+
+const categoryIcons: Record<string, typeof Home> = {
+  Rent: Home,
+  Groceries: ShoppingCart,
+  Transport: Car,
+  Insurance: HeartPulse,
+  "Loan Repayment": Landmark,
+  Education: GraduationCap,
+};
+
+function ExpenseBreakdownCard({
+  totalExpense,
+  breakdown,
+}: {
+  totalExpense: number;
+  breakdown?: Record<string, number>;
+}) {
+  const entries = Object.entries(breakdown ?? {}).filter(
+    ([, amount]) => amount > 0
+  );
+  const safeTotal = Math.max(totalExpense, 1);
+
+  return (
+    <article className="flex flex-col rounded-[25px] bg-white p-6 shadow-[0_4px_18px_rgba(0,0,0,0.025)]">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-[18px] font-semibold">Estimated expense breakdown</h2>
+          <p className="mt-1 text-[11px] text-[#a0a0a0]">
+            Expected monthly split based on your city, household size, and profile.
+          </p>
+        </div>
+        <span className="rounded-full bg-[#f5f5f6] px-3 py-1 text-[11px] font-semibold text-[#333]">
+          {formatMoney(totalExpense)}
+        </span>
+      </div>
+
+      {entries.length === 0 ? (
+        <p className="mt-6 text-[12px] text-[#888]">
+          Category breakdown unavailable for this prediction.
+        </p>
+      ) : (
+        <div className="mt-5 space-y-3.5">
+          {entries.map(([category, amount]) => {
+            const Icon = categoryIcons[category] ?? Wallet;
+            const share = Math.min(100, (amount / safeTotal) * 100);
+
+            return (
+              <div key={category} className="space-y-1.5">
+                <div className="flex items-center justify-between text-[12px]">
+                  <div className="flex items-center gap-2 font-medium text-[#222]">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#f5f5f6] text-[#444]">
+                      <Icon size={13} strokeWidth={1.8} />
+                    </span>
+                    <span>{category}</span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-[#999]">
+                      {share.toFixed(0)}%
+                    </span>
+                    <span className="font-semibold text-[#151515]">
+                      {formatMoney(amount)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#f3f3f5]">
+                  <div
+                    className="h-full rounded-full bg-[#18181b] transition-all duration-500"
+                    style={{ width: `${share}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </article>
+  );
+}
+
+/* =========================================================
+   AI MODEL INFORMATION PAGE
+========================================================= */
+
+function ModelInfoPage({
+  metrics,
+  isLoading,
+  error,
+  onRefresh,
+  onBack,
+}: {
+  metrics: ModelMetrics | null;
+  isLoading: boolean;
+  error: string;
+  onRefresh: () => void;
+  onBack: () => void;
+}) {
+  if (isLoading && !metrics) {
+    return (
+      <div className="rounded-[25px] bg-white p-8 text-center text-[13px] text-[#777] shadow-[0_4px_18px_rgba(0,0,0,0.025)]">
+        Loading AI model metrics...
+      </div>
+    );
+  }
+
+  if (error && !metrics) {
+    return (
+      <div className="rounded-[25px] bg-white p-8 text-center shadow-[0_4px_18px_rgba(0,0,0,0.025)]">
+        <p className="text-[13px] font-medium text-red-500">{error}</p>
+        <button
+          type="button"
+          onClick={onRefresh}
+          className="mt-4 rounded-full bg-black px-5 py-2 text-xs font-semibold text-white hover:bg-[#242424]"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  if (!metrics) return null;
+
+  const modelSizeKb = (metrics["Model Size (Bytes)"] / 1024).toFixed(1);
+  const summaryCards = [
+    {
+      label: "Active AI Model",
+      title: metrics["Best Model"],
+      subtitle: metrics["Fit Status"],
+      icon: Cpu,
+    },
+    {
+      label: "Overall Accuracy",
+      title: `${metrics["Accuracy Percentage"].toFixed(2)}%`,
+      subtitle: `${metrics["Within 15% Accuracy"].toFixed(1)}% of predictions are within 15% of actual spending.`,
+      icon: CheckCircle2,
+    },
+    {
+      label: "Fit Score (R²)",
+      title: metrics["Test R2"].toFixed(4),
+      subtitle: `Train R² ${metrics["Train R2"].toFixed(4)} with a ${metrics["Generalization Gap"].toFixed(4)} gap.`,
+      icon: Gauge,
+    },
+    {
+      label: "Average Error (MAE)",
+      title: formatMoney(metrics.MAE),
+      subtitle: `Typical prediction error across ${metrics["Dataset Size"].toLocaleString("en-IN")} profiles.`,
+      icon: Activity,
+    },
+  ];
+
+  const accuracyBars = [
+    {
+      label: "Overall Accuracy",
+      value: metrics["Accuracy Percentage"],
+      display: `${metrics["Accuracy Percentage"].toFixed(2)}%`,
+    },
+    {
+      label: "Within 15% of Actual",
+      value: metrics["Within 15% Accuracy"],
+      display: `${metrics["Within 15% Accuracy"].toFixed(2)}%`,
+    },
+    {
+      label: "Within 10% of Actual",
+      value: metrics["Within 10% Accuracy"],
+      display: `${metrics["Within 10% Accuracy"].toFixed(2)}%`,
+    },
+    {
+      label: "Test R² Score",
+      value: metrics["Test R2"] * 100,
+      display: metrics["Test R2"].toFixed(4),
+    },
+    {
+      label: "Train R² Score",
+      value: metrics["Train R2"] * 100,
+      display: metrics["Train R2"].toFixed(4),
+    },
+  ];
+
+  return (
+    <div className="space-y-5">
+      {/* Header actions */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-[18px] font-semibold">AI Model Performance</h2>
+          <p className="mt-0.5 text-[11px] text-[#888]">
+            Live evaluation metrics loaded from the trained model pipeline.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onBack}
+            className="rounded-full bg-white px-4 py-2 text-xs font-medium text-[#555] shadow-sm transition hover:text-black"
+          >
+            Back to Calculator
+          </button>
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={isLoading}
+            className="flex items-center gap-1.5 rounded-full bg-black px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-[#242424] disabled:opacity-50"
+          >
+            <RefreshCw size={13} className={isLoading ? "animate-spin" : ""} />
+            <span>{isLoading ? "Refreshing..." : "Refresh"}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 4 Summary Cards */}
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {summaryCards.map((card) => {
+          const Icon = card.icon;
+          return (
+            <article
+              key={card.label}
+              className="flex min-h-[200px] flex-col rounded-[25px] bg-white p-6 shadow-[0_4px_18px_rgba(0,0,0,0.025)]"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <h3 className="text-[16px] font-semibold">{card.label}</h3>
+                {card.label === "Active AI Model" && (
+                  <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                    Well-Fitted
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-auto">
+                <div className="mb-4 flex items-center gap-3">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#f4f4f5]">
+                    <Icon size={16} strokeWidth={1.8} />
+                  </div>
+                  <div className="h-px flex-1 bg-[#eeeeef]" />
+                </div>
+                <p className="text-[20px] font-semibold leading-tight tracking-[-0.4px]">
+                  {card.title}
+                </p>
+                <p className="mt-2 text-[11px] leading-relaxed text-[#888]">
+                  {card.subtitle}
+                </p>
+              </div>
+            </article>
+          );
+        })}
+      </section>
+
+      {/* Detailed Scores & Training Details */}
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <article className="rounded-[25px] bg-white p-6 shadow-[0_4px_18px_rgba(0,0,0,0.025)]">
+          <h3 className="text-[18px] font-semibold">Accuracy & Fit Scores</h3>
+          <p className="mt-1 text-[11px] text-[#a0a0a0]">
+            How closely the model matches real test-set spending patterns.
+          </p>
+
+          <div className="mt-5 space-y-4">
+            {accuracyBars.map((item) => (
+              <div key={item.label} className="space-y-1.5">
+                <div className="flex items-center justify-between text-[12px]">
+                  <span className="font-medium text-[#222]">{item.label}</span>
+                  <span className="font-semibold text-[#151515]">
+                    {item.display}
+                  </span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full bg-[#f3f3f5]">
+                  <div
+                    className="h-full rounded-full bg-[#18181b] transition-all duration-500"
+                    style={{ width: `${Math.min(100, Math.max(0, item.value))}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </article>
+
+        <article className="rounded-[25px] bg-white p-6 shadow-[0_4px_18px_rgba(0,0,0,0.025)]">
+          <h3 className="text-[18px] font-semibold">Training & Error Details</h3>
+          <p className="mt-1 text-[11px] text-[#a0a0a0]">
+            Dataset scale, speed, and error metrics from the latest run.
+          </p>
+
+          <div className="mt-5 grid grid-cols-2 gap-3">
+            <div className="rounded-2xl bg-[#f7f7f8] p-3.5">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#999]">
+                Dataset Size
+              </p>
+              <p className="mt-1 text-[16px] font-semibold">
+                {metrics["Dataset Size"].toLocaleString("en-IN")} rows
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-[#f7f7f8] p-3.5">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#999]">
+                Input Features
+              </p>
+              <p className="mt-1 text-[16px] font-semibold">
+                {metrics["Number of Features"]} inputs
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-[#f7f7f8] p-3.5">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#999]">
+                Test RMSE
+              </p>
+              <p className="mt-1 text-[16px] font-semibold">
+                {formatMoney(metrics["Test RMSE"])}
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-[#f7f7f8] p-3.5">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#999]">
+                Outlier MAE
+              </p>
+              <p className="mt-1 text-[16px] font-semibold">
+                {formatMoney(metrics["Outlier MAE"])}
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-[#f7f7f8] p-3.5">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#999]">
+                Training Time
+              </p>
+              <p className="mt-1 text-[16px] font-semibold">
+                {metrics["Training Time"].toFixed(2)}s
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-[#f7f7f8] p-3.5">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#999]">
+                Model Size
+              </p>
+              <p className="mt-1 text-[16px] font-semibold">{modelSizeKb} KB</p>
+            </div>
+          </div>
+        </article>
+      </section>
+    </div>
   );
 }

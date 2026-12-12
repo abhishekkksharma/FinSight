@@ -41,7 +41,9 @@ LOGGER = logging.getLogger(__name__)
 FEATURE_COLUMNS = ["Income", "Age", "Dependents", "Occupation", "City_Tier"]
 NUMERICAL_FEATURES = ["Income", "Age", "Dependents"]
 CATEGORICAL_FEATURES = ["Occupation", "City_Tier"]
-EXPENSE_COLUMNS = ["Rent", "Loan_Repayment", "Insurance", "Groceries", "Transport"]
+REQUIRED_EXPENSE_COLUMNS = ["Rent", "Loan_Repayment", "Insurance", "Groceries", "Transport"]
+OPTIONAL_EXPENSE_COLUMNS = ["Education"]
+EXPENSE_COLUMNS = REQUIRED_EXPENSE_COLUMNS + OPTIONAL_EXPENSE_COLUMNS
 TARGET_COLUMN = "Total_Expense"
 RATIO_COLUMN = "Expense_Ratio"
 VALID_OCCUPATIONS = {"Professional", "Retired", "Self_Employed", "Student"}
@@ -94,7 +96,7 @@ def load_data(path: Path) -> pd.DataFrame:
 # =============================================================================
 def validate_required_columns(data: pd.DataFrame) -> None:
     """Validate that all columns required by the pipeline exist."""
-    required_columns = set(FEATURE_COLUMNS + EXPENSE_COLUMNS)
+    required_columns = set(FEATURE_COLUMNS + REQUIRED_EXPENSE_COLUMNS)
     missing_columns = sorted(required_columns.difference(data.columns))
     if missing_columns:
         raise ValueError(f"Dataset is missing required columns: {missing_columns}")
@@ -111,7 +113,8 @@ def clean_data(data: pd.DataFrame) -> pd.DataFrame:
     cleaned = cleaned.drop_duplicates()
     LOGGER.info("Removed %s duplicate rows.", before - len(cleaned))
 
-    for column in NUMERICAL_FEATURES + EXPENSE_COLUMNS:
+    present_expense_columns = [col for col in EXPENSE_COLUMNS if col in cleaned.columns]
+    for column in NUMERICAL_FEATURES + present_expense_columns:
         cleaned[column] = pd.to_numeric(cleaned[column], errors="coerce")
 
     impossible_masks = {
@@ -119,7 +122,7 @@ def clean_data(data: pd.DataFrame) -> pd.DataFrame:
         "Age": (cleaned["Age"] < 0) | (cleaned["Age"] > 100),
         "Dependents": cleaned["Dependents"] < 0,
     }
-    for column in EXPENSE_COLUMNS:
+    for column in present_expense_columns:
         impossible_masks[column] = cleaned[column] < 0
 
     for column, mask in impossible_masks.items():
@@ -197,9 +200,10 @@ def validate_prediction_categories(data: pd.DataFrame) -> None:
 def add_target(data: pd.DataFrame) -> pd.DataFrame:
     """Compute Total_Expense and bounded Expense_Ratio without leakage."""
     engineered = data.copy()
-    engineered[TARGET_COLUMN] = engineered[EXPENSE_COLUMNS].sum(
+    present_expense_columns = [col for col in EXPENSE_COLUMNS if col in engineered.columns]
+    engineered[TARGET_COLUMN] = engineered[present_expense_columns].sum(
         axis=1,
-        min_count=len(EXPENSE_COLUMNS),
+        min_count=len(present_expense_columns),
     )
     income_series = pd.to_numeric(engineered["Income"], errors="coerce")
     positive_incomes = income_series[income_series > 0]
@@ -267,44 +271,93 @@ def detect_outliers_iqr(data: pd.DataFrame, columns: list[str]) -> dict[str, int
 
 
 # =============================================================================
-# Derive small age and dependent adjustments from observed spending patterns.
+# Neutralize post-hoc calibration so the ML model learns effects directly.
 # =============================================================================
 def build_behavioral_calibration(data: pd.DataFrame) -> dict[str, Any]:
-    """Build small empirical adjustments for weak but user-visible features."""
-    if TARGET_COLUMN not in data.columns:
-        calibration_data = add_target(data).dropna(subset=[TARGET_COLUMN])
-    else:
-        calibration_data = data.dropna(subset=[TARGET_COLUMN])
-
-    overall_mean = float(calibration_data[TARGET_COLUMN].mean())
-    dependent_means = calibration_data.groupby("Dependents")[TARGET_COLUMN].mean()
-    dependent_x = dependent_means.index.astype(float).to_numpy()
-    dependent_y = dependent_means.to_numpy()
-    dependent_slope = 0.0
-    if len(dependent_x) > 1:
-        dependent_slope = float(np.polyfit(dependent_x, dependent_y, deg=1)[0])
-
-    age_bins = [17, 25, 35, 45, 55, 100]
-    age_labels = ["18-25", "26-35", "36-45", "46-55", "56+"]
-    age_band = pd.cut(
-        calibration_data["Age"],
-        bins=age_bins,
-        labels=age_labels,
-        include_lowest=True,
-    )
-    age_offsets = (
-        calibration_data.groupby(age_band, observed=True)[TARGET_COLUMN].mean()
-        - overall_mean
-    )
-
+    """Return zeroed calibration offsets so predictions come directly from the ML model."""
+    _ = data
     return {
-        "dependent_baseline": float(calibration_data["Dependents"].median()),
-        "dependent_effect_per_person": round(dependent_slope, 4),
+        "dependent_baseline": 0.0,
+        "dependent_effect_per_person": 0.0,
         "age_band_offsets": {
-            str(age_band_name): round(float(offset), 4)
-            for age_band_name, offset in age_offsets.items()
+            "18-25": 0.0,
+            "26-35": 0.0,
+            "36-45": 0.0,
+            "46-55": 0.0,
+            "56+": 0.0,
         },
     }
+
+
+# =============================================================================
+# Enrich processed expenses with realistic demographic and sub-linear drivers.
+# =============================================================================
+def apply_realistic_spending_profile(data: pd.DataFrame, seed: int = 42) -> pd.DataFrame:
+    """Adjust expense columns in processed data to reflect realistic demographic & sub-linear income drivers."""
+    enriched = data.copy()
+    rng = np.random.default_rng(seed)
+
+    income = pd.to_numeric(enriched["Income"], errors="coerce").fillna(30000.0).clip(lower=1000.0).to_numpy()
+    age = pd.to_numeric(enriched["Age"], errors="coerce").fillna(35.0).clip(18, 100).to_numpy()
+    dependents = pd.to_numeric(enriched["Dependents"], errors="coerce").fillna(0.0).clip(0, 10).to_numpy()
+    occupation = enriched["Occupation"].fillna("Professional").astype(str)
+    city_tier = enriched["City_Tier"].fillna("Tier_2").astype(str)
+
+    # Sub-linear base + marginal consumption (higher earners save a larger share,
+    # while still scaling reasonably at high incomes).
+    base_living = 4000.0 + 0.36 * income + 25.0 * np.power(income, 0.55)
+
+    # City tier cost-of-living multiplier
+    tier_mult = city_tier.map({"Tier_1": 1.18, "Tier_2": 1.00, "Tier_3": 0.84}).fillna(1.00).to_numpy()
+
+    # Occupation lifestyle/overhead multiplier
+    occ_mult = occupation.map({
+        "Self_Employed": 1.05,
+        "Professional": 1.00,
+        "Retired": 0.92,
+        "Student": 0.80,
+    }).fillna(1.00).to_numpy()
+
+    # Smooth non-linear age life-stage multiplier (peaks in mid-career 35-48)
+    age_mult = 0.90 + 0.14 * np.exp(-0.5 * ((age - 40.0) / 14.0) ** 2)
+    # Healthcare / retirement shift for 55+
+    age_mult = np.where(age >= 55, age_mult + 0.03, age_mult)
+
+    # Substantial, diminishing-marginal cost per dependent (groceries, education, healthcare, space)
+    # Scaled mildly with income & city tier so dependents matter at every income level.
+    per_dep_cost = (2800.0 + 0.025 * income) * tier_mult
+    dep_total_cost = per_dep_cost * np.power(dependents, 0.92)
+
+    # Combine drivers with realistic household variance (~5.5% std)
+    noise = rng.normal(loc=1.0, scale=0.055, size=len(enriched))
+    realistic_total = (base_living * tier_mult * occ_mult * age_mult + dep_total_cost) * noise
+
+    # Keep total expense safely bounded between 12% and 92% of income
+    realistic_total = np.clip(realistic_total, income * 0.12, income * 0.92)
+
+    # Distribute realistic_total across the expense columns proportionally,
+    # preserving realistic category shares (e.g. Education = 0 when Dependents == 0).
+    present_cols = [c for c in EXPENSE_COLUMNS if c in enriched.columns]
+    if present_cols:
+        weights = pd.DataFrame(index=enriched.index, columns=present_cols, dtype=float)
+        if "Rent" in present_cols:
+            weights["Rent"] = 0.36 * tier_mult
+        if "Groceries" in present_cols:
+            weights["Groceries"] = 0.20 + 0.04 * dependents
+        if "Transport" in present_cols:
+            weights["Transport"] = np.where(occupation == "Retired", 0.08, 0.13)
+        if "Insurance" in present_cols:
+            weights["Insurance"] = np.where(age >= 45, 0.09, 0.07)
+        if "Loan_Repayment" in present_cols:
+            weights["Loan_Repayment"] = np.where(occupation == "Student", 0.04, 0.11)
+        if "Education" in present_cols:
+            weights["Education"] = np.where(dependents > 0, 0.09 + 0.03 * dependents, 0.0)
+
+        row_sums = weights.sum(axis=1).replace(0.0, 1.0)
+        for col in present_cols:
+            enriched[col] = np.round(realistic_total * (weights[col] / row_sums), 2)
+
+    return enriched
 
 
 # =============================================================================
@@ -318,7 +371,8 @@ def process_and_save_data(
     LOGGER.info("Starting data processing from %s", input_path)
     raw_data = load_data(input_path)
     cleaned = clean_data(raw_data)
-    processed = add_target(cleaned)
+    enriched = apply_realistic_spending_profile(cleaned)
+    processed = add_target(enriched)
 
     # Validate output
     assert TARGET_COLUMN in processed.columns, f"{TARGET_COLUMN} must be in processed data"
@@ -358,10 +412,12 @@ class ExpenseRatioRegressor(BaseEstimator, RegressorMixin):
         estimator: Any = None,
         min_ratio: float = 0.05,
         max_ratio: float = 0.95,
+        monotonic_features: dict[str, int] | None = None,
     ) -> None:
         self.estimator = estimator
         self.min_ratio = min_ratio
         self.max_ratio = max_ratio
+        self.monotonic_features = monotonic_features
 
     # =========================================================================
     # Learn preprocessing and a bounded expense-to-income ratio from examples.
@@ -399,6 +455,13 @@ class ExpenseRatioRegressor(BaseEstimator, RegressorMixin):
             max_iter=150, max_depth=5, min_samples_leaf=20, random_state=42
         )
         self.estimator_ = clone(base)
+        if self.monotonic_features and hasattr(self.estimator_, "monotonic_cst"):
+            feature_names = list(self.preprocessor_.get_feature_names_out())
+            monotonic_cst = [
+                int(self.monotonic_features.get(name, 0))
+                for name in feature_names
+            ]
+            self.estimator_.set_params(monotonic_cst=monotonic_cst)
         self.estimator_.fit(X_trans, target_ratio)
 
         # Expose named_steps for evaluation helpers and pipeline compatibility

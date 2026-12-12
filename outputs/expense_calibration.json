@@ -1,11 +1,11 @@
 {
-    "dependent_baseline": 2.0,
-    "dependent_effect_per_person": 220.0745,
+    "dependent_baseline": 0.0,
+    "dependent_effect_per_person": 0.0,
     "age_band_offsets": {
-        "18-25": 304.1528,
-        "26-35": -142.9889,
-        "36-45": -131.5658,
-        "46-55": 297.8296,
-        "56+": -296.567
+        "18-25": 0.0,
+        "26-35": 0.0,
+        "36-45": 0.0,
+        "46-55": 0.0,
+        "56+": 0.0
     }
 }

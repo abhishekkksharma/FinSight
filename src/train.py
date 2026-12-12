@@ -110,7 +110,8 @@ def build_models() -> dict[str, Any]:
                 max_depth=5,
                 min_samples_leaf=20,
                 random_state=42,
-            )
+            ),
+            monotonic_features={"num__Dependents": 1},
         ),
         "Gradient Boosting Regressor": ExpenseRatioRegressor(
             GradientBoostingRegressor(
